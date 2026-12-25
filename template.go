@@ -20,6 +20,7 @@ type Template struct {
 	Body    string
 	Site    Site
 	Submenu []SubmenuConfig
+	URL      string
 }
 
 type IndexData struct {
@@ -51,6 +52,14 @@ func (t *Template) render(file, header, footer, outpath, htmlContent string, pag
 		"safeHTML":   func(s string) template.HTML { return template.HTML(s) },
 		"urlize":     func(s string) string { return strings.ToLower(strings.ReplaceAll(s, " ", "-")) },
 		"now":        func() time.Time { return time.Now() },
+		"dict": func(vals ...interface{}) map[string]interface{} {
+			m := map[string]interface{}{}
+			for i := 0; i+1 < len(vals); i += 2 {
+				m[vals[i].(string)] = vals[i+1]
+			}
+			return m
+		},
+		"hasPrefix": strings.HasPrefix,
 	}
 
 	tmpl, err := template.New("").Funcs(funcMap).ParseFiles(file, header, footer)
@@ -81,6 +90,7 @@ func (t *Template) render(file, header, footer, outpath, htmlContent string, pag
 		Body:    htmlContent,
 		Site:    Site{Title: conf.Main.Title, Subtitle: conf.Main.Subtitle},
 		Submenu: conf.Submenu,
+		URL:     page.URL,
 	}
 
 	if err := os.MkdirAll(filepath.Dir(outpath), 0755); err != nil {

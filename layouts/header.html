@@ -6,13 +6,18 @@
 <div class="mainContent">
     <nav id="side-bar">
         <ul>
-            {{ template "menu" .Submenu }}
+            {{ template "menu" (dict "items" .Submenu "current" .URL) }}
         </ul>
     </nav>
 {{ end }}
 
 {{ define "menu" }}
-{{ range . }}
-<li><a href="{{ .Url }}">&rsaquo; {{ .Name }}</a>{{ if .Children }}<ul>{{ template "menu" .Children }}</ul>{{ end }}</li>
+{{ range .items }}
+<li>
+  <a href="{{ .Url }}">&rsaquo; {{ .Name }}</a>
+  {{ if and .Children (hasPrefix $.current .Url) }}
+  <ul>{{ template "menu" (dict "items" .Children "current" $.current) }}</ul>
+  {{ end }}
+</li>
 {{ end }}
 {{ end }}
