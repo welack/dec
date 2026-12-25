@@ -102,8 +102,10 @@ func (p *Page) build(draft bool) []Page {
 
 		var outpath string
 		if basename == "index" {
+			page.URL = "/"
 			outpath = filepath.Join(conf.Main.Output, "index.html")
 		} else {
+			page.URL = "/" + basename + "/"
 			outpath = filepath.Join(conf.Main.Output, basename, "index.html")
 		}
 		htmlContent, err := page.WriteHTML(page.Content)
