@@ -51,7 +51,9 @@ func main() {
 		}
 
 		pages := p.build(*draft)
-		indexBuild(pages)
+		if err := indexBuild(pages); err != nil {
+			log.Printf("index build error: %v", err)
+		}
 		generateRSS(pages)
 		fmt.Println("building site...")
 
@@ -167,6 +169,14 @@ func indexBuild(pages []Page) error {
 	funcMap := template.FuncMap{
 		"dateFormat": func(format string, t time.Time) string { return t.Format(format) },
 		"now":        func() time.Time { return time.Now() },
+		"dict": func(vals ...interface{}) map[string]interface{} {
+			m := map[string]interface{}{}
+			for i := 0; i+1 < len(vals); i += 2 {
+				m[vals[i].(string)] = vals[i+1]
+			}
+			return m
+		},
+		"hasPrefix": strings.HasPrefix,
 	}
 
 	tmpl, err := template.New("blog.html").Funcs(funcMap).ParseFiles("layouts/blog.html", "layouts/header.html")
@@ -207,6 +217,7 @@ func indexBuild(pages []Page) error {
 			Posts:      pagePosts,
 			Pagination: pagination,
 			Submenu:    conf.Submenu,
+			URL:        "/blog/",
 		}
 
 		var outpath string

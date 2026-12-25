@@ -28,6 +28,7 @@ type IndexData struct {
 	Posts      []Post
 	Pagination Pagination
 	Submenu    []SubmenuConfig
+	URL        string
 }
 
 type Post struct {
