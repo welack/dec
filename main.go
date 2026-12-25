@@ -55,6 +55,16 @@ func main() {
 			log.Printf("index build error: %v", err)
 		}
 		generateRSS(pages)
+		if err := generateSitemap(pages); err != nil {
+			log.Printf("sitemap error: %v", err)
+		}
+		if err := generateSearchIndex(pages); err != nil {
+			log.Printf("search index error: %v", err)
+		}
+		if err := buildSearchPage(); err != nil {
+			log.Printf("search page error: %v", err)
+		}
+
 		fmt.Println("building site...")
 
 	case "help":
@@ -125,6 +135,62 @@ func (p *Page) build(draft bool) []Page {
 		log.Printf("%v", err)
 	}
 	return pages
+}
+
+func buildSearchPage() error {
+	funcMap := template.FuncMap{
+		"dateFormat": func(format string, t time.Time) string { return t.Format(format) },
+		"now":        func() time.Time { return time.Now() },
+		"dict": func(vals ...interface{}) map[string]interface{} {
+			m := map[string]interface{}{}
+			for i := 0; i+1 < len(vals); i += 2 {
+				m[vals[i].(string)] = vals[i+1]
+			}
+			return m
+		},
+		"hasPrefix": strings.HasPrefix,
+	}
+
+	tmpl, err := template.New("search.html").Funcs(funcMap).ParseFiles("layouts/search.html", "layouts/header.html")
+	if err != nil {
+		return fmt.Errorf("failed to parse template: %w", err)
+	}
+
+	data := struct {
+		Site        Site
+		Submenu     []SubmenuConfig
+		Theme       template.HTML
+		Title       string
+		Description string
+		Canonical   string
+		URL         string
+	}{
+		Site: Site{
+			Title:       conf.Main.Title,
+			Subtitle:    conf.Main.Subtitle,
+			Description: conf.Main.Description,
+			URL:         strings.TrimRight(conf.Main.Url, "/"),
+		},
+		Submenu:     conf.Submenu,
+		Theme:       themeStyle(),
+		Title:       "Search - " + conf.Main.Title,
+		Description: "Search posts on " + conf.Main.Title,
+		Canonical:   canonicalURL("/search/"),
+		URL:         "/search/",
+	}
+
+	outpath := filepath.Join(conf.Main.Output, "search", "index.html")
+	if err := os.MkdirAll(filepath.Dir(outpath), 0755); err != nil {
+		return err
+	}
+
+	outFile, err := os.Create(outpath)
+	if err != nil {
+		return err
+	}
+	defer outFile.Close()
+
+	return tmpl.Execute(outFile, data)
 }
 
 func indexBuild(pages []Page) error {
@@ -214,12 +280,29 @@ func indexBuild(pages []Page) error {
 			pagination.NextURL = fmt.Sprintf("/blog/%d/", page+1)
 		}
 
+		canonicalPath := "/blog/"
+		if page > 1 {
+			canonicalPath = fmt.Sprintf("/blog/%d/", page)
+		}
+		desc := conf.Main.Description
+		if strings.TrimSpace(desc) == "" {
+			desc = conf.Main.Subtitle
+		}
+
 		data := IndexData{
-			Site:       Site{Title: conf.Main.Title, Subtitle: conf.Main.Subtitle},
-			Posts:      pagePosts,
-			Pagination: pagination,
-			Submenu:    conf.Submenu,
-			URL:        "/blog/",
+			Site: Site{
+				Title:       conf.Main.Title,
+				Subtitle:    conf.Main.Subtitle,
+				Description: conf.Main.Description,
+				URL:         strings.TrimRight(conf.Main.Url, "/"),
+			},
+			Posts:       pagePosts,
+			Pagination:  pagination,
+			Submenu:     conf.Submenu,
+			Theme:       themeStyle(),
+			Description: desc,
+			Canonical:   canonicalURL(canonicalPath),
+			URL:         "/blog/",
 		}
 
 		var outpath string
