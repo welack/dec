@@ -30,8 +30,14 @@ type SubmenuConfig struct {
 	Children []SubmenuConfig
 }
 
+type RSSConfig struct {
+	Enabled *bool    `toml:"enabled"`
+	Section []string `toml:"section"`
+}
+
 type Config struct {
 	Main        MainConfig
 	Colorscheme ColorschemeConfig
 	Submenu     []SubmenuConfig
+	RSS         RSSConfig `toml:"rss"`
 }

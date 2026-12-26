@@ -91,12 +91,31 @@ func isSectionPost(relPath string) bool {
 }
 
 func generateRSS(pages []Page) error {
+	// enabled defaults to true; only an explicit enabled=false turns the feed off.
+	if conf.RSS.Enabled != nil && !*conf.RSS.Enabled {
+		return nil
+	}
+
+	// Allowlist: when section is non-empty, only the listed sections appear in RSS.
+	// An empty/omitted list means every section is included.
+	allowed := make(map[string]bool, len(conf.RSS.Section))
+	for _, s := range conf.RSS.Section {
+		allowed[s] = true
+	}
+	restrict := len(allowed) > 0
+
 	var posts []Page
 	for _, page := range pages {
 		relPath, _ := filepath.Rel("content", page.FilePath)
-		if isSectionPost(relPath) {
-			posts = append(posts, page)
+		relPath = filepath.ToSlash(relPath)
+		if !isSectionPost(relPath) {
+			continue
 		}
+		section := strings.SplitN(relPath, "/", 2)[0]
+		if restrict && !allowed[section] {
+			continue
+		}
+		posts = append(posts, page)
 	}
 	sort.Slice(posts, func(i, j int) bool {
 		di, _ := posts[i].Meta["date"].(time.Time)
