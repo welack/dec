@@ -96,7 +96,6 @@ func (p *Page) build(draft bool) []Page {
 		}
 
 		var page Page
-		var basename string
 		page.FilePath = path
 
 		if err := page.parse(path); err != nil {
@@ -108,16 +107,25 @@ func (p *Page) build(draft bool) []Page {
 			return nil
 		}
 
-		basename = strings.TrimSuffix(filepath.Base(page.FilePath), ".md")
+		relPath, _ := filepath.Rel("content", page.FilePath)
+		relPath = filepath.ToSlash(relPath)
+		noExt := strings.TrimSuffix(relPath, ".md")
+		base := filepath.Base(noExt)
 
-		var outpath string
-		if basename == "index" {
-			page.URL = "/"
-			outpath = filepath.Join(conf.Main.Output, "index.html")
+		var urlPath, outpath string
+		if base == "index" {
+			if dir := filepath.Dir(noExt); dir == "." {
+				urlPath = "/"
+				outpath = filepath.Join(conf.Main.Output, "index.html")
+			} else {
+				urlPath = "/" + filepath.ToSlash(dir) + "/"
+				outpath = filepath.Join(conf.Main.Output, filepath.FromSlash(dir), "index.html")
+			}
 		} else {
-			page.URL = "/" + basename + "/"
-			outpath = filepath.Join(conf.Main.Output, basename, "index.html")
+			urlPath = "/" + noExt + "/"
+			outpath = filepath.Join(conf.Main.Output, filepath.FromSlash(noExt), "index.html")
 		}
+		page.URL = urlPath
 		htmlContent, err := page.WriteHTML(page.Content)
 		if err != nil {
 			log.Printf("%s: %v", path, err)
@@ -203,37 +211,50 @@ func indexBuild(pages []Page) error {
 		return di.After(dj)
 	})
 
-	var posts []Post
-
+	// Sections that ship their own index.md are rendered as normal pages;
+	// do not overwrite their index.html with an auto-generated list.
+	hasIndex := map[string]bool{}
 	for _, page := range pages {
-		if filepath.Base(page.FilePath) == "index.md" {
+		rel, _ := filepath.Rel("content", page.FilePath)
+		rel = filepath.ToSlash(rel)
+		if filepath.Base(rel) == "index.md" {
+			if dir := filepath.Dir(rel); dir != "." {
+				hasIndex[dir] = true
+			}
+		}
+	}
+
+	// Group posts by top-level content section (blog, bsd, ...).
+	sections := map[string][]Post{}
+	var order []string
+	for _, page := range pages {
+		rel, _ := filepath.Rel("content", page.FilePath)
+		rel = filepath.ToSlash(rel)
+		if filepath.Base(rel) == "index.md" {
 			continue
 		}
-
-		relPath, _ := filepath.Rel("content", page.FilePath)
-		if !strings.HasPrefix(relPath, "blog/") {
+		parts := strings.SplitN(rel, "/", 2)
+		if len(parts) < 2 {
+			continue // root-level standalone page (about.md, now.md)
+		}
+		section := parts[0]
+		if hasIndex[section] {
 			continue
 		}
 
 		title, _ := page.Meta["title"].(string)
 		date, _ := page.Meta["date"].(time.Time)
-
-		basename := strings.TrimSuffix(filepath.Base(page.FilePath), ".md")
-		url := "/" + basename + "/"
-
-		posts = append(posts, Post{
+		if _, ok := sections[section]; !ok {
+			order = append(order, section)
+		}
+		sections[section] = append(sections[section], Post{
 			Title: title,
 			Date:  date.Format("2006-01-02"),
-			URL:   url,
+			URL:   page.URL,
 		})
 	}
+	sort.Strings(order)
 
-	amount := conf.Main.Amount
-	totalPosts := len(posts)
-	totalPages := int(math.Ceil(float64(totalPosts) / float64(amount)))
-	if totalPages == 0 {
-		totalPages = 1
-	}
 	funcMap := template.FuncMap{
 		"dateFormat": func(format string, t time.Time) string { return t.Format(format) },
 		"now":        func() time.Time { return time.Now() },
@@ -247,85 +268,99 @@ func indexBuild(pages []Page) error {
 		"hasPrefix": strings.HasPrefix,
 	}
 
-	tmpl, err := template.New("blog.html").Funcs(funcMap).ParseFiles("layouts/blog.html", "layouts/header.html")
+	tmpl, err := template.New("list.html").Funcs(funcMap).ParseFiles("layouts/list.html", "layouts/header.html")
 	if err != nil {
 		return fmt.Errorf("failed to parse template: %w", err)
 	}
 
-	for page := 1; page <= totalPages; page++ {
-		start := (page - 1) * amount
-		end := start + amount
-		if end > totalPosts {
-			end = totalPosts
+	amount := conf.Main.Amount
+	desc := conf.Main.Description
+	if strings.TrimSpace(desc) == "" {
+		desc = conf.Main.Subtitle
+	}
+	site := Site{
+		Title:       conf.Main.Title,
+		Subtitle:    conf.Main.Subtitle,
+		Description: conf.Main.Description,
+		URL:         strings.TrimRight(conf.Main.Url, "/"),
+	}
+
+	for _, section := range order {
+		posts := sections[section]
+		totalPosts := len(posts)
+		totalPages := int(math.Ceil(float64(totalPosts) / float64(amount)))
+		if totalPages == 0 {
+			totalPages = 1
 		}
 
-		pagePosts := posts[start:end]
-
-		pagination := Pagination{
-			CurrentPage: page,
-			TotalPages:  totalPages,
-			HasPrev:     page > 1,
-			HasNext:     page < totalPages,
+		title := section
+		if title != "" {
+			title = strings.ToUpper(title[:1]) + title[1:]
 		}
+		sectionURL := "/" + section + "/"
 
-		if pagination.HasPrev {
-			if page == 2 {
-				pagination.PrevURL = "/blog/"
-			} else {
-				pagination.PrevURL = fmt.Sprintf("/blog/%d/", page-1)
+		for pg := 1; pg <= totalPages; pg++ {
+			start := (pg - 1) * amount
+			end := start + amount
+			if end > totalPosts {
+				end = totalPosts
 			}
-		}
+			pagePosts := posts[start:end]
 
-		if pagination.HasNext {
-			pagination.NextURL = fmt.Sprintf("/blog/%d/", page+1)
-		}
+			pagination := Pagination{
+				CurrentPage: pg,
+				TotalPages:  totalPages,
+				HasPrev:     pg > 1,
+				HasNext:     pg < totalPages,
+			}
+			if pagination.HasPrev {
+				if pg == 2 {
+					pagination.PrevURL = sectionURL
+				} else {
+					pagination.PrevURL = fmt.Sprintf("/%s/%d/", section, pg-1)
+				}
+			}
+			if pagination.HasNext {
+				pagination.NextURL = fmt.Sprintf("/%s/%d/", section, pg+1)
+			}
 
-		canonicalPath := "/blog/"
-		if page > 1 {
-			canonicalPath = fmt.Sprintf("/blog/%d/", page)
-		}
-		desc := conf.Main.Description
-		if strings.TrimSpace(desc) == "" {
-			desc = conf.Main.Subtitle
-		}
+			canonicalPath := sectionURL
+			if pg > 1 {
+				canonicalPath = fmt.Sprintf("/%s/%d/", section, pg)
+			}
 
-		data := IndexData{
-			Site: Site{
-				Title:       conf.Main.Title,
-				Subtitle:    conf.Main.Subtitle,
-				Description: conf.Main.Description,
-				URL:         strings.TrimRight(conf.Main.Url, "/"),
-			},
-			Posts:       pagePosts,
-			Pagination:  pagination,
-			Submenu:     conf.Submenu,
-			Theme:       themeStyle(),
-			Description: desc,
-			Canonical:   canonicalURL(canonicalPath),
-			URL:         "/blog/",
-		}
+			data := IndexData{
+				Site:        site,
+				Posts:       pagePosts,
+				Pagination:  pagination,
+				Submenu:     conf.Submenu,
+				Theme:       themeStyle(),
+				Description: desc,
+				Canonical:   canonicalURL(canonicalPath),
+				URL:         sectionURL,
+				Title:       title,
+			}
 
-		var outpath string
-		if page == 1 {
-			outpath = filepath.Join(conf.Main.Output, "blog", "index.html")
-		} else {
-			outpath = filepath.Join(conf.Main.Output, "blog", fmt.Sprintf("%d", page), "index.html")
-		}
+			var outpath string
+			if pg == 1 {
+				outpath = filepath.Join(conf.Main.Output, section, "index.html")
+			} else {
+				outpath = filepath.Join(conf.Main.Output, section, fmt.Sprintf("%d", pg), "index.html")
+			}
 
-		if err := os.MkdirAll(filepath.Dir(outpath), 0755); err != nil {
-			return fmt.Errorf("failed to create dir: %w", err)
-		}
-
-		outFile, err := os.Create(outpath)
-		if err != nil {
-			return fmt.Errorf("failed to create output file: %w", err)
-		}
-
-		if err := tmpl.Execute(outFile, data); err != nil {
+			if err := os.MkdirAll(filepath.Dir(outpath), 0755); err != nil {
+				return fmt.Errorf("failed to create dir: %w", err)
+			}
+			outFile, err := os.Create(outpath)
+			if err != nil {
+				return fmt.Errorf("failed to create output file: %w", err)
+			}
+			if err := tmpl.Execute(outFile, data); err != nil {
+				outFile.Close()
+				return fmt.Errorf("failed to execute template: %w", err)
+			}
 			outFile.Close()
-			return fmt.Errorf("failed to execute template: %w", err)
 		}
-		outFile.Close()
 	}
 
 	return nil

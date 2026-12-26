@@ -110,8 +110,7 @@ func generateRSS(pages []Page) error {
 	for _, post := range posts {
 		title, _ := post.Meta["title"].(string)
 		date, _ := post.Meta["date"].(time.Time)
-		basename := strings.TrimSuffix(filepath.Base(post.FilePath), ".md")
-		url := fmt.Sprintf("%s/%s/", conf.Main.Url, basename)
+		url := strings.TrimRight(conf.Main.Url, "/") + post.URL
 
 		buf.WriteString(`<item>`)
 		buf.WriteString(fmt.Sprintf(`<title>%s</title>`, title))
@@ -142,8 +141,7 @@ func generateSearchIndex(pages []Page) error {
 		if d, ok := page.Meta["date"].(time.Time); ok {
 			dateStr = d.Format("2006-01-02")
 		}
-		basename := strings.TrimSuffix(filepath.Base(page.FilePath), ".md")
-		url := "/" + basename + "/"
+		url := page.URL
 
 		entries = append(entries, SearchEntry{
 			Title:   title,
@@ -174,13 +172,7 @@ func generateSitemap(pages []Page) error {
 	base := strings.TrimRight(conf.Main.Url, "/")
 
 	for _, page := range pages {
-		basename := strings.TrimSuffix(filepath.Base(page.FilePath), ".md")
-
-		loc := base + "/" + basename + "/"
-
-		if basename == "index" {
-			loc = base + "/"
-		}
+		loc := base + page.URL
 
 		buf.WriteString("<url><loc>")
 		if err := xml.EscapeText(&buf, []byte(loc)); err != nil {

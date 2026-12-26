@@ -40,6 +40,7 @@ type IndexData struct {
 	Description string
 	Canonical   string
 	URL         string
+	Title       string
 }
 
 type Post struct {
@@ -182,17 +183,12 @@ func (t *Template) render(file, header, footer, outpath, htmlContent string, pag
 		return fmt.Errorf("invalid date type in frontmatter")
 	}
 
-	pagePath := "/" + strings.TrimSuffix(filepath.Base(page.FilePath), ".md") + "/"
-	if strings.TrimSuffix(filepath.Base(page.FilePath), ".md") == "index" {
-		pagePath = "/"
-	}
-
 	data := Template{
 		Title:       title,
 		Date:        dateStr,
 		Body:        htmlContent,
 		Description: metaDescription(page, htmlContent),
-		Canonical:   canonicalURL(pagePath),
+		Canonical:   canonicalURL(page.URL),
 		OGType:      "article",
 		Site: Site{
 			Title:       conf.Main.Title,
