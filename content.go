@@ -83,11 +83,18 @@ func (p *Page) WriteHTML(text string) (string, error) {
 	return buf.String(), nil
 }
 
+// isSectionPost reports whether relPath is a post inside a section subdirectory
+// (blog/, bsd/, ...): false for root-level standalone pages and for index.md lists.
+func isSectionPost(relPath string) bool {
+	relPath = filepath.ToSlash(relPath)
+	return strings.Contains(relPath, "/") && filepath.Base(relPath) != "index.md"
+}
+
 func generateRSS(pages []Page) error {
 	var posts []Page
 	for _, page := range pages {
 		relPath, _ := filepath.Rel("content", page.FilePath)
-		if strings.HasPrefix(relPath, "blog/") && filepath.Base(page.FilePath) != "index.md" {
+		if isSectionPost(relPath) {
 			posts = append(posts, page)
 		}
 	}
@@ -131,7 +138,7 @@ func generateSearchIndex(pages []Page) error {
 
 	for _, page := range pages {
 		relPath, _ := filepath.Rel("content", page.FilePath)
-		if !strings.HasPrefix(relPath, "blog/") || filepath.Base(page.FilePath) == "index.md" {
+		if !isSectionPost(relPath) {
 			continue
 		}
 
